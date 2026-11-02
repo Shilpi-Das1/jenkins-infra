@@ -3,7 +3,7 @@
 pipeline {
     agent {
         docker {
-            image 'quay.io/powercloud/inbound-agent:3256.v88a_f6e922152-2-jdk17.1'
+            image 'quay.io/powercloud/inbound-agent:3383.vc8881d4b_0e76-1-jdk17-v2'
             args '-v /etc/resolv.conf:/etc/resolv.conf.tmp '
             label 'jump-vpc-x86_64'
         }
@@ -27,8 +27,8 @@ pipeline {
         POWERVS = false
         SCRIPT_DEPLOYMENT = false
         WAIT_FOR_DEBUG = "1"
-        REDHAT_RELEASE = "9.8"
-        OCP_RELEASE = "4.22"
+        REDHAT_RELEASE = "9.9"
+        OCP_RELEASE = "4.23"
         RHCOS_RELEASE="9.8"
 
         //Branch
@@ -39,8 +39,9 @@ pipeline {
 
         // ODF Variables
         PLATFORM = "powervm"
-        ODF_VERSION = "4.22"
-        TIER_TEST = "4b"
+        ODF_VERSION = "4.23"
+        OPTIONAL_OPERATORS_IMAGE = "quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc:ocp__${ODF_VERSION}__ose-local-storage-rhel9-operator"
+        TIER_TEST = "2"
         ENABLE_FIPS = false
         ENABLE_VAULT = false
         CONFIG_TYPE = "odf"
@@ -189,7 +190,7 @@ pipeline {
         }
         stage('Capture output of multiple commands to verify ODF deployment') {
             steps {
-                odfRunCommands("Before  Tier ${TIER_TEST}")
+                odfRunCommands("Before Tier ${TIER_TEST}")
             }
         }
         stage('Run ODF tier tests') {
@@ -200,9 +201,12 @@ pipeline {
                     }
                     try {
                         sh '''
-                            cd ${WORKSPACE}/scripts/odf
-                            chmod +x run-tier-tests.sh
-                            ./run-tier-tests.sh
+                            cd ${WORKSPACE}/ocs-upi-kvm/scripts
+                            chmod +x run_individual_testcase.sh
+                            ./run_individual_testcase.sh -m tier2 -r object |tee -a ${WORKSPACE}/object_tier2_test.log
+                            cp *_test_summary.log ${WORKSPACE}/
+                            cp *_final_test_report.txt ${WORKSPACE}/
+                            tar -cvzf ${WORKSPACE}/test_results_tier2_object.tar.gz *_test_results/
                         '''
                     }
                     catch (err) {
@@ -221,10 +225,9 @@ pipeline {
     }
     post {
         always {
-            archiveAllArtifacts("results.tar.gz", "tier${TIER_TEST}-summary.txt" , "check_crc.txt", "odf-must-gather.tar.gz", "odf-commands.txt", "odfbuild", "deploy/vars.tfvars")
+            archiveAllArtifacts("results.tar.gz", "test_results*.tar.gz", "*_test_summary.log", "*_final_test_report.txt", "check_crc.txt", "odf-must-gather.tar.gz", "odf-commands.txt", "odfbuild", "deploy/vars.tfvars","object_tier2_test.log")
             cleanupOcp4Cluster()
             checkInfraError()
-            odfProcessTierTestResults()
             notifyBySlack(currentBuild.result, env.MESSAGE)
             cleanWs()
         }

@@ -3,7 +3,7 @@
 pipeline {
     agent {
         docker {
-            image 'quay.io/powercloud/inbound-agent:3256.v88a_f6e922152-2-jdk17.1'
+            image 'quay.io/powercloud/inbound-agent:3383.vc8881d4b_0e76-1-jdk17-v2'
             args '-v /etc/resolv.conf:/etc/resolv.conf.tmp '
             label 'jump-vpc-x86_64'
         }
@@ -27,8 +27,8 @@ pipeline {
         POWERVS = false
         SCRIPT_DEPLOYMENT = false
         WAIT_FOR_DEBUG = "1"
-        REDHAT_RELEASE = "9.8"
-        OCP_RELEASE = "4.22"
+        REDHAT_RELEASE = "9.9"
+        OCP_RELEASE = "4.23"
         RHCOS_RELEASE="9.8"
 
         //Branch
@@ -39,8 +39,9 @@ pipeline {
 
         // ODF Variables
         PLATFORM = "powervm"
-        ODF_VERSION = "4.22"
-        TIER_TEST = "2"
+        ODF_VERSION = "4.23"
+        OPTIONAL_OPERATORS_IMAGE = "quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc:ocp__${ODF_VERSION}__ose-local-storage-rhel9-operator"
+        TIER_TEST = "3"
         ENABLE_FIPS = false
         ENABLE_VAULT = false
       
@@ -95,7 +96,7 @@ pipeline {
                             env.RHCOS_IMAGE_ID = env.RHCOS_IMAGE.split()[1].trim()
                         }
                         else {
-                            echo "cicd-rhcos-${RHCOS_RELEASE}.latest.txt file does not exist. Please check poll-powervc-images job"
+                             echo "cicd-rhcos-${RHCOS_RELEASE}.latest.txt file does not exist. Please check poll-powervc-images job"
                             throw err
                         }
                         if (fileExists("deploy/artifactory/cicd-rhel-${REDHAT_RELEASE}.latest.txt")) {
@@ -178,9 +179,6 @@ pipeline {
                             ./run-odf-deploy.sh
                             chmod +x buffer_io_disabled.sh
                             ./buffer_io_disabled.sh
-                            oc patch storagecluster ocs-storagecluster -n openshift-storage --type json --patch '[{ "op": "replace", "path": "/spec/managedResources/cephCluster/nearFullRatio", "value": 0.95 }]'
-                            oc patch storagecluster ocs-storagecluster -n openshift-storage --type json --patch '[{ "op": "replace", "path": "/spec/managedResources/cephCluster/backfillFullRatio", "value": 0.95 }]'
-                            oc patch storagecluster ocs-storagecluster -n openshift-storage --type json --patch '[{ "op": "replace", "path": "/spec/managedResources/cephCluster/fullRatio", "value": 0.95 }]'
                         '''
                     }
                     catch (err) {
@@ -193,7 +191,7 @@ pipeline {
         }
         stage('Capture output of multiple commands to verify ODF deployment') {
             steps {
-                odfRunCommands("Before Tier ${TIER_TEST}")
+                odfRunCommands("Before  Tier ${TIER_TEST}")
             }
         }
         stage('Run ODF tier tests') {
@@ -222,10 +220,33 @@ pipeline {
                 odfRunCommands("After Tier ${TIER_TEST}")
             }
         }
+        stage('Reun ODF tier tests') {
+            steps {
+                script {
+                    ansiColor('xterm') {
+                        echo ""
+                    }
+                    try {
+                        sh '''
+                            cd ${WORKSPACE}/ocs-upi-kvm/scripts/
+                            . ${WORKSPACE}/env_vars.sh
+                            bash rerun-ocs-ci.sh ${WORKSPACE}/tier${TIER_TEST}-summary.txt
+                            cp ${WORKSPACE}/rerun-logs/summary.txt ${WORKSPACE}/tier${TIER_TEST}-rerun-summary.txt
+                            tar -czf ${WORKSPACE}/rerun-logs.tar.gz ${WORKSPACE}/rerun-logs
+                        '''
+                    }
+                    catch (err) {
+                        echo 'Error ! Rerun Script failed!'
+                        env.FAILED_STAGE=env.STAGE_NAME
+                        throw err
+                    }
+                 }
+             }
+        }
     }
     post {
         always {
-            archiveAllArtifacts("results.tar.gz", "tier${TIER_TEST}-summary.txt", "check_crc.txt" , "odf-must-gather.tar.gz", "odf-commands.txt", "odfbuild", "deploy/vars.tfvars")
+            archiveAllArtifacts("results.tar.gz", "tier${TIER_TEST}-summary.txt", "tier${TIER_TEST}-rerun-summary.txt", "rerun-logs.tar.gz", "check_crc.txt", "odf-must-gather.tar.gz", "odf-commands.txt", "odfbuild", "deploy/vars.tfvars")
             cleanupOcp4Cluster()
             checkInfraError()
             odfProcessTierTestResults()
