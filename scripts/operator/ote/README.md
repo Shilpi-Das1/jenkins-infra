@@ -34,8 +34,7 @@ credentials, a missing image or a missing branch, before anything is deployed.
 ## Adding an operator
 
 1. Add one line to `operators.conf` (format is described at the top of that file).
-2. Add the same name to the `Operator` choice list in the Jenkinsfile.
-3. Raise a PR. After it is merged, run the job once with your operator.
+2. Raise a PR. After it is merged, run the job once with your operator.
 
 ### OTE operator
 
